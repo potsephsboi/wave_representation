@@ -1,46 +1,72 @@
-from helper import *
+import math
 import threading
 
-WIN = pygame.display.set_mode((WIDTH, HEIGHT))
+import pygame
 
-def draw():
-    WIN.fill(WHITE)
-    pygame.draw.line(WIN, BLACK, (50, HEIGHT//2), (WIDTH-50, HEIGHT//2))
-    for p in POINTS:
-        if p.start_time is None:
-            p.start_time = time.time()
-        p.move()
-        pygame.draw.rect(WIN, BLACK, pygame.Rect(p.x, p.y, 3, 3))
+from helper import BLACK, HEIGHT, MARGIN, WHITE, WIDTH, wave_points
+
+
+FPS = 60
+MAX_ANG_FREQ = 60
+AMPLITUDE = 50
+AMPLITUDE_HALF_LIFE = 30
+FREQ_CHANGED = pygame.event.custom_type()
+
+
+def draw(win, ang_freq, phase, amplitude):
+    win.fill(WHITE)
+    pygame.draw.line(win, BLACK, (MARGIN, HEIGHT // 2), (WIDTH - MARGIN, HEIGHT // 2))
+    if ang_freq:
+        pygame.draw.aalines(win, BLACK, False, wave_points(ang_freq, phase, amplitude))
     pygame.display.update()
 
-def main():
+
+def main(decreasing):
+    win = pygame.display.set_mode((WIDTH, HEIGHT))
     clock = pygame.time.Clock()
-    clock.tick(30)
-    
-    t = threading.Thread(target=update_freq, daemon=True)
-    t.start()
-    run = True
-    while run:
+    ang_freq = 10
+    phase = 0
+    amplitude = AMPLITUDE
+    threading.Thread(target=update_freq, daemon=True).start()
+
+    while True:
+        dt = clock.tick(FPS) / 1000
+        phase = (phase + ang_freq * dt) % math.tau
+        if decreasing:
+            amplitude *= 0.5 ** (dt / AMPLITUDE_HALF_LIFE)
+
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
-                run = False
-            if event.type == pygame.MOUSEBUTTONUP:
-                Point.AMPLITUDE = 50
-                Point.START_TIME = time.time()
+                return
+            elif event.type == FREQ_CHANGED:
+                ang_freq = event.ang_freq
+            elif event.type == pygame.MOUSEBUTTONUP:
+                amplitude = AMPLITUDE
 
-        draw()
+        draw(win, ang_freq, phase, amplitude)
 
 
 def update_freq():
     while True:
-        Point.ANG_FREQ = float(input('Update angle frequency: '))
-        
+        try:
+            freq = float(input(f'Angular frequency (0-{MAX_ANG_FREQ} rad/s): '))
+        except EOFError:
+            return
+        except ValueError:
+            print('Enter a number.')
+            continue
+
+        if not 0 <= freq <= MAX_ANG_FREQ:
+            print(f'Frequency must be between 0 and {MAX_ANG_FREQ} rad/s.')
+            continue
+        pygame.event.post(pygame.event.Event(FREQ_CHANGED, ang_freq=freq))
+
+
 if __name__ == '__main__':
     while True:
-        is_decr =  input('Should oscillation be decreasing? y/n ').upper() 
-        if is_decr.upper() not in ['Y', 'N']:
-            print('please answer y (yes) or n (no)')
-        else:
-            Point.IS_DECR = True if is_decr.upper() == 'Y' else False
+        is_decr = input('Should oscillation be decreasing? y/n ').strip().upper()
+        if is_decr in ('Y', 'N'):
             break
-    main()
+        print('please answer y (yes) or n (no)')
+    main(is_decr == 'Y')
+    pygame.quit()
